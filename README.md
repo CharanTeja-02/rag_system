@@ -1,110 +1,71 @@
-# Semantic Search Engine – Dense Retrieval
+# DocuMind
 
-## Overview
+DocuMind is a document intelligence and RAG chat application. Upload PDF or DOCX files, ask questions across selected documents, and get answers with source excerpts and page references where available.
 
-A modular semantic search engine that retrieves relevant documents based on their semantic meaning rather than exact keyword matching.
+## Architecture
 
-Built using Sentence Transformers and FAISS.
+- **Frontend:** React, Vite, Axios, and Lucide React
+- **API:** FastAPI with document upload, listing, deletion, chat, and health endpoints
+- **Ingestion:** PyMuPDF and python-docx extraction, whitespace cleanup, 1,000 character chunks with 200 character overlap
+- **Retrieval:** normalized MiniLM embeddings with FAISS `IndexFlatIP`, BM25 sparse search, and RRF fusion (up to 100 candidates)
+- **Ranking and generation:** MiniLM CrossEncoder selects up to five chunks; Groq generates cited answers grounded in the selected documents
+- **Persistence:** document/chunk metadata and FAISS index are stored under `backend/indexes/`; uploaded originals are stored under `backend/uploads/`
 
-## Features
+## Requirements
 
-- Text preprocessing and document management.
-- Dense vector embeddings using all-MiniLM-L6-v2.
-- 384-dimensional sentence embeddings.
-- FAISS-based similarity search.
-- Cosine similarity retrieval.
-- Top-K document retrieval.
-- Precision@K, Recall@K and MRR evaluation.
-- Modular Python architecture.
+- Python 3.10+
+- Node.js 18+
+- A Groq API key for answer generation
+- Internet access for the initial embedding and reranker model downloads
 
-## Tech Stack
+## Setup
 
-- Python
-- Sentence Transformers
-- FAISS
-- NumPy
-- Hugging Face Datasets
-- Scikit-learn
+From the repository root:
 
-## Dataset
-
-AG News dataset – 10,000 news documents across four categories.
-
-## Project Structure
-
-```text
-semantic-search-engine/
-├── data/
-├── indexes/
-├── src/
-├── tests/
-├── build_index.py
-├── main.py
-├── requirements.txt
-└── README.md
-```
-
-## Installation
-
-Clone the repository:
-
-```bash
-git clone YOUR_REPOSITORY_URL
-cd semantic-search-engine
-```
-
-Create a virtual environment:
-
-```bash
-python -m venv venv
-```
-
-Activate it on Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-Install dependencies:
-
-```bash
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+Copy-Item backend\.env.example backend\.env
+# Edit backend\.env and set GROQ_API_KEY
+uvicorn backend.app.main:app --reload
 ```
 
-## Usage
+In a second terminal:
 
-Build the vector index:
-
-```bash
-python build_index.py
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-Start semantic search:
+Open the Vite URL printed in the terminal, usually http://localhost:5173. The backend API defaults to http://127.0.0.1:8000/api. Set `VITE_API_URL` in `frontend/.env` if the API uses a different address.
 
-```bash
-python main.py
+## API
+
+- `GET /api/health` — backend status
+- `POST /api/documents/upload` — multipart `file`; accepts PDF and DOCX, up to 25 MB
+- `GET /api/documents` — list uploaded documents
+- `DELETE /api/documents/{document_id}` — delete a document and rebuild indexes
+- `POST /api/chat` — JSON with `question`, selected `document_ids`, optional `session_id`, and recent `history`
+
+Chat responses include the answer, source filenames, page numbers when available, excerpts, and retrieval/reranking/total latency metadata. Without `GROQ_API_KEY`, chat returns a configuration error instead of fabricating an answer.
+
+## Storage
+
+Uploads and indexes persist across restarts and are git-ignored. BM25 is rebuilt from saved chunks at startup. FAISS is rebuilt from saved chunks if its index is missing or inconsistent. Set `DOCUMIND_DATA_DIR` to change the storage root.
+
+PDF page numbers are preserved. DOCX page numbers are unavailable because the format does not encode stable pagination. Chat history is kept in the current browser session and recent turns are passed for follow-up questions.
+
+## Tests
+
+```powershell
+python -m pytest
 ```
 
-## Evaluation
+The CrossEncoder integration test is opt-in because it downloads model weights:
 
-The system evaluates retrieval performance using:
-
-- Precision@K
-- Recall@K
-- Mean Reciprocal Rank (MRR)
-
-The initial benchmark uses document categories as relevance labels.
-
-## Future Improvements
-
-- Implement BM25 keyword retrieval.
-- Compare dense retrieval against keyword retrieval.
-- Experiment with different embedding models.
-- Implement hybrid search.
-- Add a FastAPI backend.
-- Build a Streamlit user interface.
-- Experiment with larger datasets and approximate FAISS indexes.
-
-## License
-
-For educational and learning purposes.
+```powershell
+$env:RUN_MODEL_TESTS = "1"
+python -m pytest tests/test_reranker.py
+```
